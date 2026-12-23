@@ -1,0 +1,52 @@
+@property --slash { syntax: "<number>"; inherits: true; initial-value: 23; }
+/* Página de entrada: la fachada ciruela con la flor del logo y, al lado, el formulario. */
+body.entry { height: auto; min-height: 100vh; min-height: 100dvh; overflow: auto; grid-template: minmax(0, 1fr) / minmax(0, 1.1fr) minmax(24rem, 1fr); }
+.front { position: relative; display: grid; place-items: center; overflow: hidden; background: linear-gradient(var(--plum), var(--plum-deep)); border-right: 6px solid var(--yellow); }
+.front::before { content: ""; position: absolute; left: -11rem; bottom: -11rem; width: 30rem; aspect-ratio: 1; background: url(img/flor.svg) center / contain no-repeat; animation: bloom 1.4s var(--ease) both; }
+@keyframes bloom { from { rotate: -120deg; scale: .3; opacity: 0; } }
+.entry .logo { position: relative; width: min(24rem, 72%); margin: 0; }
+.desk { display: grid; place-items: center; padding: 2rem; background: var(--wall); }
+.entry form { display: block; width: min(24rem, 100%); padding: 0; border: 0; background: none; animation: rise .5s .1s var(--ease) both; }
+.entry h1 { font-size: 2.25rem; }
+.lead { margin: .375rem 0 1.75rem; color: var(--ink-soft); }
+.entry label { display: block; margin-bottom: .375rem; font-weight: 600; }
+.entry input { display: block; width: 100%; height: 3.25rem; margin: 0 0 1.25rem; padding: 0 .875rem; border: 1px solid #927a8e; border-radius: 5px; background: #fff; transition: border-color .2s, box-shadow .2s; }
+.entry input:focus { outline: 0; border-color: var(--orchid); box-shadow: 0 0 0 3px #a8437f59; }
+.password { position: relative; }
+.entry .password input { padding-right: 3.5rem; }
+.reveal { position: absolute; top: .25rem; right: .25rem; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--orchid-dark); transition: background-color .2s; }
+.reveal[hidden] { display: none; }
+.reveal:hover { background: var(--lilac); }
+/* Una raya cruza el ojo cuando la contraseña está a la vista. */
+.slash { stroke-dasharray: 23; stroke-dashoffset: var(--slash, 23); }
+.reveal .icon { transition: --slash .25s; }
+.reveal[aria-pressed="true"] .icon { --slash: 0; }
+.rules { display: grid; gap: .375rem; margin: -.375rem 0 1.25rem; padding: 0; list-style: none; color: var(--ink-soft); font-size: .9375rem; }
+.rules li { display: flex; align-items: center; gap: .625rem; transition: color .2s; }
+.rules .icon { width: 1.375rem; height: 1.375rem; padding: .25rem; border-radius: 50%; background: var(--lilac-deep); color: transparent; stroke-width: 3.5; transition: background-color .2s, color .2s, scale .3s var(--spring); }
+.rules .ok { color: var(--ink); }
+.rules .ok .icon { background: #25713f; color: #fff; scale: 1.12; }
+.entry-back { display: inline-flex; align-items: center; gap: .5rem; min-height: 2.75rem; margin-bottom: .75rem; text-decoration: none; }
+.entry-back .icon { width: 1.25rem; height: 1.25rem; transition: transform .25s var(--spring); }
+.entry-back:hover .icon { transform: translateX(-3px); }
+#enter { width: 100%; min-height: 3.25rem; margin-top: .25rem; border: 0; border-radius: 5px; background: var(--yellow); color: var(--ink); font-weight: 700; transition: background-color .2s, transform .2s var(--spring), box-shadow .2s; }
+#enter:hover:enabled { background: #ffc42e; transform: translateY(-2px); box-shadow: 0 6px 14px #3b163733; }
+#enter:active:enabled { transform: translateY(1px); box-shadow: none; }
+#enter:disabled { opacity: .7; cursor: progress; }
+.entry-error { margin-bottom: 1.25rem; padding: .75rem .875rem; border-radius: 5px; background: #fbe6e9; color: var(--error); animation: nudge .4s var(--ease); }
+@keyframes nudge { 25% { transform: translateX(-7px); } 60% { transform: translateX(5px); } }
+/* En el teléfono, el formulario es una hoja que sube sobre la fachada. */
+@media (max-width: 760px) {
+  body.entry { grid-template: 12.5rem minmax(0, 1fr) / minmax(0, 1fr); }
+  .front { padding-bottom: 1.5rem; border: 0; }
+  .front::before { left: auto; right: -5.5rem; bottom: -4.5rem; width: 15rem; opacity: .9; }
+  .entry .logo { justify-self: start; width: 11.5rem; margin-left: 1.5rem; }
+  .desk { position: relative; place-items: start center; margin-top: -1.5rem; padding: 1.75rem 1.5rem calc(2rem + env(safe-area-inset-bottom)); border-top: 5px solid var(--yellow); border-radius: 24px 24px 0 0; animation: sheet-in .55s var(--ease) both; }
+  .entry form { animation: none; }
+  .entry h1 { font-size: 1.875rem; }
+  .lead { margin-bottom: 1.25rem; }
+  .entry input { border-radius: 10px; margin-bottom: 1rem; }
+  #enter { border-radius: 10px; }
+  .entry-back { margin: -.5rem 0 .25rem; }
+}
+@keyframes sheet-in { from { transform: translateY(5rem); opacity: 0; } }

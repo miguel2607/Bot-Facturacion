@@ -1,0 +1,161 @@
+{% import '_iconos.html' as ui with context %}
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#3b1637">
+  <title>Administración, facturas del Hotel Mocawa Resort</title>
+  <link rel="icon" href="{{ url_for('static', filename='img/icono.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
+  <script src="{{ url_for('static', filename='comun.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='admin.js') }}" defer></script>
+</head>
+<body class="admin">
+  {{ ui.sprite() }}
+  <header class="services">
+    <img class="logo" src="{{ url_for('static', filename='img/mocawa-logo.png') }}" width="407" height="147" alt="Hotel Mocawa Resort, sostenible y accesible">
+    <nav aria-label="Administración">
+      <ul>
+        <li class="door" aria-hidden="true"></li>
+        <li><button type="button" data-section="indicadores">{{ ui.icon('chart') }}Indicadores</button></li>
+        <li><button type="button" data-section="usuarios">{{ ui.icon('people') }}Usuarios</button></li>
+        <li><button type="button" data-section="historial">{{ ui.icon('clock') }}Historial</button></li>
+        <li class="phone-only"><a href="{{ url_for('index') }}">{{ ui.icon('receipt') }}Facturas</a></li>
+      </ul>
+    </nav>
+    {{ ui.account(user, [('Ver facturas', url_for('index'), 'receipt'), ('Cambiar clave', url_for('password_page'), 'key')]) }}
+  </header>
+
+  <main class="office">
+    <section id="indicadores" aria-labelledby="kpi-title" hidden>
+      <div class="office-head">
+        <h1 id="kpi-title">Indicadores</h1>
+        <div class="periods" role="group" aria-label="Periodo">
+          {% for key, name in periods.items() %}<button type="button" data-period="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ name }}</button>{% endfor %}
+        </div>
+      </div>
+      <p id="kpi-error" class="review-note" role="alert" hidden></p>
+      <div id="board" class="board waiting-first">
+        <div class="lead-figures">
+          <div class="hero">
+            <h2 id="total-label">Total facturado</h2>
+            <div id="kpi-total" class="hero-number"></div>
+            <p id="kpi-delta"></p>
+          </div>
+          <dl id="kpi-side" class="side-figures"></dl>
+        </div>
+        <p id="kpi-notes" class="quiet" hidden></p>
+
+        <div class="split">
+          <div class="block">
+          <section class="block" aria-labelledby="time-title">
+            <h2 id="time-title">Gasto en el periodo</h2>
+            <div id="time" class="time"></div>
+            <details class="as-table"><summary>Ver como tabla</summary><div id="time-table"></div></details>
+          </section>
+        <div class="halves">
+          <section class="block" aria-labelledby="services-title"><h2 id="services-title">Gasto por servicio</h2><ul id="by-service" class="bars"></ul></section>
+          <section class="block" aria-labelledby="providers-title"><h2 id="providers-title">Proveedores con más gasto</h2><ul id="by-provider" class="bars"></ul><p id="providers-rest" class="quiet" hidden></p></section>
+        </div>
+          </div>
+          <section class="block now" aria-labelledby="now-title">
+            <h2 id="now-title">Para atender hoy</h2>
+            <p class="quiet">Todas las facturas, sin importar el periodo.</p>
+            <dl id="now"></dl>
+            <h3>Próximos vencimientos</h3>
+            <ul id="next" class="next"></ul>
+          </section>
+        </div>
+
+        <section class="block system" aria-labelledby="system-title">
+          <h2 id="system-title">Trabajo del sistema desde el comienzo</h2>
+          <dl id="system" class="side-figures"></dl>
+        </section>
+      </div>
+    </section>
+
+    <section id="usuarios" aria-labelledby="users-title" hidden>
+      <div class="office-head">
+        <h1 id="users-title">Usuarios</h1>
+        <button type="button" id="new-user" class="save">{{ ui.icon('user-plus') }}Crear usuario</button>
+      </div>
+      <p class="intro">Cada persona entra con su propio usuario y ve solo los servicios que elijas. Toca a alguien para cambiar sus permisos o su clave.</p>
+      <ul id="users" class="users"></ul>
+    </section>
+
+    <section id="historial" aria-labelledby="history-title" hidden>
+      <div class="office-head">
+        <h1 id="history-title">Historial</h1>
+        <label class="who-filter"><span class="sr">Persona</span><select id="history-who"><option value="">Todas las personas</option></select></label>
+      </div>
+      <div class="periods kinds" role="group" aria-label="Tipo de movimiento">
+        <button type="button" data-kind="" aria-pressed="true">Todo</button><button type="button" data-kind="facturas" aria-pressed="false">Facturas</button><button type="button" data-kind="usuarios" aria-pressed="false">Usuarios y claves</button><button type="button" data-kind="entradas" aria-pressed="false">Entradas</button>
+      </div>
+      <div id="history" class="history" aria-live="polite"></div>
+      <button type="button" id="history-more" class="secondary" hidden>Ver más</button>
+      <p id="history-note" class="quiet" hidden></p>
+    </section>
+  </main>
+
+  <dialog id="user-dialog" class="edit" aria-labelledby="user-title">
+    <form id="user-form" novalidate>
+      <h2 id="user-title"></h2>
+      <label id="name-row">Nombre de usuario <input name="name" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Por ejemplo: laura"></label>
+      <fieldset>
+        <legend>Tipo de usuario</legend>
+        <div class="kind-choices">
+          <label class="kind"><input type="radio" name="kind" value="user">{{ ui.icon('user') }}<b>Usuario</b><span>Ve los servicios que elijas</span></label>
+          <label class="kind"><input type="radio" name="kind" value="admin">{{ ui.icon('sliders') }}<b>Administrador</b><span>Ve todo y maneja usuarios</span></label>
+        </div>
+      </fieldset>
+      <div id="limits" class="limits"><div>
+        <fieldset>
+          <legend>Facturas que puede ver</legend>
+          <div class="service-choices">
+            {% for name in categories %}<label class="pick"><input type="checkbox" name="service" value="{{ name }}">{{ ui.icon('check') }}{{ name }}</label>{% endfor %}
+          </div>
+          <label class="switch"><span><b>Todos los servicios</b></span><input type="checkbox" role="switch" id="all-services"></label>
+          <label class="switch"><span><b>Corregir, borrar y marcar pagos</b>Apagado, solo puede ver y preguntar.</span><input type="checkbox" role="switch" name="can_change"></label>
+        </fieldset>
+      </div></div>
+      <div id="user-more" class="user-more">
+        <button type="button" id="user-key">{{ ui.icon('key') }}<span><b>Dar una clave nueva</b>Si la olvidó o alguien más la sabe.</span></button>
+        <button type="button" id="user-remove" class="is-danger">{{ ui.icon('user-minus') }}<span><b>Quitar usuario</b>No podrá volver a entrar.</span></button>
+      </div>
+      <p id="user-error" class="confirm-error" role="alert" hidden></p>
+      <div class="confirm-actions">
+        <button type="button" class="secondary" data-close>Cancelar</button>
+        <button type="submit" id="user-save" class="save">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="sure" aria-labelledby="sure-title">
+    <h2 id="sure-title"></h2>
+    <p id="sure-text"></p>
+    <p id="sure-error" class="confirm-error" role="alert" hidden></p>
+    <div class="confirm-actions">
+      <button type="button" class="secondary" data-close>Cancelar</button>
+      <button type="button" id="sure-yes" class="danger"></button>
+    </div>
+  </dialog>
+
+  <dialog id="secret" aria-labelledby="secret-title">
+    <span class="disc big">{{ ui.icon('key') }}</span>
+    <h2 id="secret-title"></h2>
+    <p>Entrégale esta clave temporal en persona o por un medio privado. <strong>No se vuelve a mostrar.</strong></p>
+    <output id="secret-value" class="secret-value"></output>
+    <p>Al entrar, tendrá que crear su propia contraseña.</p>
+    <div class="confirm-actions">
+      <button type="button" id="secret-copy" class="secondary">Copiar clave</button>
+      <button type="button" class="save" data-close>Listo</button>
+    </div>
+  </dialog>
+
+  <div id="tip" class="tip" role="status" hidden></div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <noscript>Esta página necesita JavaScript.</noscript>
+</body>
+</html>

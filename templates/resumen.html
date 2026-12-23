@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ inv.provider or 'Factura' }}, resumen</title>
+  <link rel="icon" href="{{ url_for('static', filename='img/icono.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='resumen.css') }}">
+</head>
+<body class="paper">
+  <header>
+    <p>{{ inv.category }}</p>
+    <h1>{{ inv.provider or 'Proveedor sin identificar' }}</h1>
+    <p class="paper-total">{{ total }}</p>
+  </header>
+  <main>
+    {% if inv.review_reason %}<p class="review-reason"><strong>Por revisar:</strong> {{ inv.review_reason }}</p>{% endif %}
+    {% if inv.summary %}<p>{{ inv.summary }}</p>{% endif %}
+    <dl>
+      {% for label, value in facts if value not in (None, '') %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}
+    </dl>
+    {% if rows %}
+    <div class="scroll"><table>
+      <thead><tr><th>Concepto</th><th class="num">Cantidad</th><th class="num">Valor</th></tr></thead>
+      <tbody>{% for r in rows %}<tr><td>{{ r[0] }}</td><td class="num">{{ r[1] }}</td><td class="num">{{ r[2] }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% endif %}
+    {% if inv.category_reason %}<p><strong>Clasificada por:</strong> {{ inv.category_reason }}</p>{% endif %}
+    {% if files %}<p class="paper-files">{% for n in range(files) %}<a class="drive" href="{{ url_for('invoice_file', invoice_id=invoice_id, n=n) }}">{{ 'Ver factura' if files == 1 else 'Ver archivo %d' % (n + 1) }}</a>{% endfor %}</p>{% endif %}
+  </main>
+</body>
+</html>

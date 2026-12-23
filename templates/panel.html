@@ -1,0 +1,117 @@
+{% import '_iconos.html' as ui with context %}
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#3b1637">
+  <title>Facturas, Hotel Mocawa Resort</title>
+  <link rel="icon" href="{{ url_for('static', filename='img/icono.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
+  <script src="{{ url_for('static', filename='comun.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='panel.js') }}" defer></script>
+</head>
+<body data-view="lista"{% if user.can_change %} data-can-change{% endif %}>
+  {{ ui.sprite() }}
+  <header class="services">
+    <img class="logo" src="{{ url_for('static', filename='img/mocawa-logo.png') }}" width="407" height="147" alt="Hotel Mocawa Resort, sostenible y accesible">
+    <nav aria-label="Servicios">
+      <ul>
+        <li class="door" aria-hidden="true"></li>
+        {% for name, n in categories %}
+        <li><button type="button" data-service="{{ name }}"{% if name == 'Revisar' %} data-review{% endif %}{% if not n %} data-empty{% endif %}>
+          <span>{{ name }}</span> <span class="count">{{ n }}</span>
+        </button></li>
+        {% endfor %}
+      </ul>
+    </nav>
+    {{ ui.account(user, ([('Administración', url_for('admin_page'), 'sliders')] if user.admin else []) + [('Cambiar clave', url_for('password_page'), 'key')]) }}
+  </header>
+
+  <div class="views" role="group" aria-label="Vista">
+    <button type="button" data-view="lista" aria-pressed="true">{{ ui.icon('receipt') }}Facturas</button>
+    <button type="button" data-view="chat" aria-pressed="false">{{ ui.icon('chat') }}Preguntar</button>
+    {% if user.admin %}<a href="{{ url_for('admin_page') }}">{{ ui.icon('sliders') }}Administrar</a>{% endif %}
+  </div>
+
+  <main class="sheet">
+    <div class="banner">
+      <h1 id="service"></h1>
+      <div id="total" class="total" role="status"></div>
+    </div>
+    <div class="sheet-head">
+      <div class="states" role="group" aria-label="Estado del pago">
+        <button type="button" data-paid="no" aria-pressed="true">Pendientes <span class="count"></span></button>
+        <button type="button" data-paid="si" aria-pressed="false">Pagadas <span class="count"></span></button>
+      </div>
+      <label class="search"><span class="sr">Buscar por proveedor, NIT o número</span>
+        <input id="search" type="search" placeholder="Proveedor, NIT o número" autocomplete="off"></label>
+    </div>
+    <p id="mail-error" class="review-note" role="alert"{% if not mail_error %} hidden{% endif %}>{{ mail_error or '' }}</p>
+    <p id="review-note" class="review-note" hidden>Estas facturas no encajaron con claridad en un servicio. Comprueba los datos con el archivo original.</p>
+    <div class="columns" id="columns" aria-hidden="true"><span>Fecha</span><span>Proveedor</span><span>Total</span><span></span></div>
+    <div id="list" class="list"></div>
+  </main>
+
+  <section class="ask" aria-labelledby="ask-title">
+    <h2 id="ask-title">Pregunta sobre estas facturas</h2>
+    <div id="log" class="log" role="log" aria-live="polite" tabindex="0" aria-label="Conversación"></div>
+    <form id="form">
+      <label for="q">Tu pregunta</label>
+      <div class="field">
+        <input id="q" maxlength="{{ max_question }}" autocomplete="off" enterkeyhint="send">
+        <button type="submit" id="send">Preguntar</button>
+      </div>
+    </form>
+  </section>
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <h2 id="confirm-title">¿Borrar esta factura?</h2>
+    <p id="confirm-invoice" class="confirm-invoice"></p>
+    <p>Saldrá de la lista, de los totales y de las respuestas de la IA. Sus archivos pasarán a la carpeta «Facturas borradas» de OneDrive.</p>
+    <p id="confirm-error" class="confirm-error" role="alert" hidden></p>
+    <div class="confirm-actions">
+      <button type="button" id="confirm-cancel" class="secondary">Cancelar</button>
+      <button type="button" id="confirm-delete" class="danger">Borrar factura</button>
+    </div>
+  </dialog>
+  <dialog id="pay" aria-labelledby="pay-title">
+    <form id="pay-form" novalidate>
+      <span class="disc big">{{ ui.icon('check') }}</span>
+      <h2 id="pay-title">Marcar como pagada</h2>
+      <p id="pay-invoice" class="confirm-invoice"></p>
+      <label class="pay-date">¿Qué día se pagó? <input type="date" id="pay-date" min="2000-01-01" required></label>
+      <p>La factura pasará de Pendientes a Pagadas.</p>
+      <p id="pay-error" class="confirm-error" role="alert" hidden></p>
+      <div class="confirm-actions">
+        <button type="button" id="pay-cancel" class="secondary">Cancelar</button>
+        <button type="submit" id="pay-save" class="save">Confirmar pago</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="edit" class="edit" aria-labelledby="edit-title">
+    <form id="edit-form" novalidate>
+      <h2 id="edit-title">Corregir datos</h2>
+      <p>Compara con el archivo original antes de guardar.</p>
+      <div class="edit-fields">
+        <label class="wide">Proveedor <input name="provider" maxlength="200" autocomplete="off"></label>
+        <label>NIT <input name="nit" maxlength="200" autocomplete="off"></label>
+        <label>Número <input name="invoice_number" maxlength="200" autocomplete="off"></label>
+        <label>Fecha <input name="issue_date" type="date"></label>
+        <label>Vence <input name="due_date" type="date"></label>
+        <label>Subtotal <input name="subtotal" inputmode="decimal" maxlength="30" autocomplete="off"></label>
+        <label>Impuestos <input name="tax" inputmode="decimal" maxlength="30" autocomplete="off"></label>
+        <label>Total <input name="total" inputmode="decimal" maxlength="30" autocomplete="off"></label>
+        <label>Moneda <input name="currency" maxlength="3" autocomplete="off" autocapitalize="characters"></label>
+        <label class="wide">Servicio <select name="category">{% for name, n in categories %}<option>{{ name }}</option>{% endfor %}</select></label>
+      </div>
+      <p id="edit-error" class="confirm-error" role="alert" hidden></p>
+      <div class="confirm-actions">
+        <button type="button" id="edit-cancel" class="secondary">Cancelar</button>
+        <button type="submit" id="edit-save" class="save">Guardar cambios</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <noscript>Este panel necesita JavaScript para mostrar las facturas.</noscript>
+</body>
+</html>

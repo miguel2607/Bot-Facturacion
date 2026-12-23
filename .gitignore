@@ -1,0 +1,21 @@
+# Claves y sesiones: nunca se suben
+microsoft_token.json
+sesion.key
+*.key
+.env*
+
+# Datos reales: facturas, usuarios, copias y registro
+*.db
+*.db-*
+copias/
+*.log
+
+# Pruebas y cosas ajenas al panel
+correos_prueba/
+banners/
+.github/modernize/
+
+# Python
+__pycache__/
+*.pyc
+.venv/

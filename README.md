@@ -1,0 +1,87 @@
+# Agente de facturas (Outlook + OneDrive)
+
+El panel lee cada correo de Outlook segundos después de que llega, lee las facturas con IA,
+guarda los archivos en OneDrive y muestra todo en http://localhost:8080.
+
+## 1. Registrar la aplicación en Microsoft (una sola vez)
+Microsoft exige que la aplicación esté registrada dentro de un directorio. Con una cuenta personal,
+se obtiene uno al crear una cuenta de Azure.
+1. Entra a https://entra.microsoft.com y busca **App registrations → New registration**.
+2. Nombre: `Agente de facturas`. Será también el nombre de su carpeta en OneDrive.
+3. **Supported account types**: `Any Entra ID Tenant + Personal Microsoft accounts`.
+4. **Redirect URI**: plataforma *Public client/native (mobile & desktop)*, valor `http://localhost`.
+5. Pulsa **Register** y copia el **Application (client) ID**. No hace falta crear ningún secreto.
+6. Pega ese ID en `microsoft_client_id`, dentro de `config.json`.
+
+## 2. Clave de la IA
+Guarda la clave de Claude en la variable de entorno `ANTHROPIC_API_KEY` de tu usuario de Windows.
+
+## 3. Preparar (una sola vez)
+```powershell
+py -m pip install -r requirements.txt
+py conectar.py tu-correo@outlook.com   # abre el navegador para autorizar
+py usuarios.py crear tu-nombre         # pide la contraseña, de 12 caracteres o más
+```
+
+## 4. Abrir
+```powershell
+py iniciar.py          # solo en este computador: http://localhost:8080
+py iniciar.py tunel    # además muestra un enlace de internet para compartir
+```
+- Se cierra con Ctrl + C. Mientras está abierto, el computador no se suspende solo; si cierras la tapa, sí puede hacerlo.
+- Si el panel o el túnel se cierran por un error, se abren otra vez solos.
+- El enlace tarda unos minutos en aparecer: Cloudflare demora en publicarlo y el programa espera a que funcione.
+- El enlace del túnel gratuito cambia cada vez que se abre y no tiene garantía de servicio: sirve para demostraciones.
+
+## Pagos
+Cada factura llega como **Pendiente**. Al abrirla, «Marcar como pagada» pide la fecha y la pasa a **Pagadas**; desde allí
+se puede devolver. Solo cambia en el panel: los archivos de OneDrive siguen en su carpeta. Los números del menú son las
+facturas por pagar de cada servicio.
+
+## Usuarios y permisos
+Los administradores entran a **Administración**: indicadores, usuarios e historial de quién hizo qué.
+- **Crear usuario**: se elige si es administrador o qué servicios puede ver, y si puede corregir, borrar y marcar pagos. El panel muestra una
+  clave temporal una sola vez; esa persona la cambia al entrar.
+- Los permisos cambian al instante. Quitar un usuario o darle otra clave cierra sus sesiones.
+- Nadie puede quitarse a sí mismo, así siempre queda un administrador.
+- Si se pierde el acceso, en este computador: `py usuarios.py crear nombre` crea un administrador o cambia la clave.
+  También hay `lista` y `quitar nombre`.
+
+La sesión dura 12 horas. Tras 5 intentos fallidos hay que esperar un minuto.
+
+## Copias de seguridad
+Cada día se guarda una copia comprobada de la base en `copias/`, y se conservan las 14 más recientes.
+Para recuperar una: cierra el panel, guarda aparte `facturas.db`, copia la elegida en su lugar con ese nombre y abre el panel.
+Están en el mismo disco: guarda alguna también en otro sitio.
+
+## Avisos
+Si algo falla durante 3 minutos (Outlook, OneDrive, la IA o las copias), sale una notificación de Windows en este
+computador y otra cuando se arregla. El detalle queda en `panel.log`.
+
+## config.json
+- `folder_name`: carpeta principal de las facturas.
+- `check_seconds`: cada cuántos segundos se pregunta a Outlook si llegó algo (mínimo 5).
+- `days_back`: cuántos días hacia atrás se buscan correos. Si el panel estuvo apagado más tiempo, súbelo.
+- `onedrive_permission`: `Files.ReadWrite.AppFolder` solo da acceso a la carpeta de la aplicación, pero
+  solo existe en cuentas personales. Con una cuenta de empresa usa `Files.ReadWrite`, que da acceso a
+  todo el OneDrive de esa cuenta.
+- `read_junk`: `true` lee también Correo no deseado.
+- `cloudflared`: ubicación de `cloudflared.exe`, para el túnel.
+- `microsoft_tenant`: `common` acepta cuentas personales y de empresa.
+
+## Notas
+- Permisos: leer el correo (`Mail.Read`; no puede enviar ni borrar) y escribir en OneDrive.
+- `microsoft_token.json` guarda la sesión: no lo compartas. Si vence, el panel avisa; repite `py conectar.py`.
+- Las categorías están en `categories` de `config.json`, y qué va en cada una, en `category_help`. Si una factura cobra varios servicios, va en el de mayor valor. Al cambiar una categoría hay que reiniciar el panel y mover las facturas que ya la usaban.
+- Se leen la bandeja de entrada y Correo no deseado; otras carpetas no. Lo que llega a no deseado va siempre a "Revisar" con su remitente.
+- El correo y sus adjuntos (PDF, foto, XML o ZIP) se envían a la IA para saber si son una factura, aunque sean personales.
+- Lee PDF (también escaneados), XML, fotos (JPG, PNG, WebP, GIF, BMP, TIFF), ZIP y correos reenviados como adjunto.
+- No se leen las facturas que llegan como enlace a la nube ni las escritas en el cuerpo del correo.
+- Las fotos HEIC de iPhone no se pueden abrir: si el correo parece una factura, queda en "Revisar".
+- Los logos y firmas se descartan por tamaño. Las facturas borrosas, incompletas o dudosas van a "Revisar" con el motivo.
+- Se guarda una factura por correo: si trae varias distintas, queda en "Revisar" para separarlas a mano.
+- Al borrar una factura, sus archivos pasan a la carpeta "Facturas borradas" de OneDrive y se puede deshacer
+  durante unos segundos. Queda copia en la tabla `deleted_invoices` y el correo no se vuelve a importar.
+- Si la IA no logra leer un correo, se intenta 4 veces y después queda en "Revisar" con el archivo original.
+- Al corregir una factura a mano, el panel y el chat usan los datos nuevos; el `resumen.md` de OneDrive conserva los originales.
+- `sesion.key` firma las sesiones: no lo compartas.

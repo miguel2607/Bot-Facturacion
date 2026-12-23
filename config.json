@@ -1,0 +1,27 @@
+{
+  "folder_name": "Facturas",
+  "categories": [
+    "Agua",
+    "Luz",
+    "Gas",
+    "Paneles solares",
+    "Otros",
+    "Revisar"
+  ],
+  "category_help": {
+    "Agua": "servicio de acueducto y alcantarillado, o suministro de agua en carrotanque. El agua embotellada va en Otros",
+    "Luz": "servicio de energía eléctrica de la red, con su alumbrado público. Los bombillos, cables y reparaciones eléctricas van en Otros",
+    "Gas": "gas natural por red, gas propano y cilindros o pipetas. La gasolina y los demás combustibles van en Otros",
+    "Paneles solares": "todo lo de energía solar: paneles, inversores y baterías solares, su instalación, mantenimiento, arriendo o financiación, y la energía que cobra una empresa solar",
+    "Otros": "cualquier factura legible que no sea de las anteriores"
+  },
+  "model": "claude-haiku-5-5",
+  "db_path": "facturas.db",
+  "microsoft_client_id": "2d9d2bbb-13cf-4732-bbae-5b196382c534",
+  "microsoft_tenant": "common",
+  "onedrive_permission": "Files.ReadWrite.AppFolder",
+  "days_back": 7,
+  "check_seconds": 10,
+  "read_junk": true,
+  "cloudflared": "C:/Users/MIGUEL/OneDrive/Desktop/Demo Hotel/tunel/cloudflared.exe"
+}

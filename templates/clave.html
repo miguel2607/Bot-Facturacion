@@ -1,0 +1,52 @@
+{% import '_iconos.html' as ui with context %}
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#3b1637">
+  <title>Cambiar contraseña, facturas del Hotel Mocawa Resort</title>
+  <link rel="icon" href="{{ url_for('static', filename='img/icono.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='entrar.css') }}">
+  <script src="{{ url_for('static', filename='entrar.js') }}" defer></script>
+</head>
+<body class="entry">
+  {{ ui.sprite() }}
+  <div class="front">
+    <img class="logo" src="{{ url_for('static', filename='img/mocawa-logo.png') }}" width="407" height="147" alt="Hotel Mocawa Resort, sostenible y accesible">
+  </div>
+  <main class="desk">
+    <form method="post" action="{{ url_for('password_page') }}" id="entry-form" data-name="{{ user.name }}">
+      {% if not user.must_change %}<a class="entry-back" href="{{ url_for('index') }}">{{ ui.icon('back') }}Volver a las facturas</a>{% endif %}
+      <h1>{{ 'Crea tu contraseña' if user.must_change else 'Cambiar contraseña' }}</h1>
+      <p class="lead">{% if user.must_change %}La que usaste para entrar es temporal: ahora elige una que solo tú sepas. {% endif %}Una frase corta es segura y fácil de recordar.</p>
+      {% if error %}<p class="entry-error" id="entry-error" role="alert">{{ error }}</p>{% endif %}
+      <input type="text" name="user" value="{{ user.name }}" autocomplete="username" hidden>
+      {% if not user.must_change %}
+      <label for="current">Contraseña actual</label>
+      <div class="password">
+        <input id="current" name="current" type="password" autocomplete="current-password" maxlength="200" required>
+        <button type="button" class="reveal" aria-controls="current" aria-label="Mostrar contraseña" aria-pressed="false" hidden>{{ ui.icon('eye') }}</button>
+      </div>
+      {% endif %}
+      <label for="new">Contraseña nueva</label>
+      <div class="password">
+        <input id="new" name="new" type="password" autocomplete="new-password" minlength="{{ min_length }}" aria-describedby="rules" maxlength="200" required>
+        <button type="button" class="reveal" aria-controls="new" aria-label="Mostrar contraseña" aria-pressed="false" hidden>{{ ui.icon('eye') }}</button>
+      </div>
+      <ul id="rules" class="rules">
+        <li data-rule="long">{{ ui.icon('check') }}{{ min_length }} caracteres o más</li>
+        <li data-rule="hard">{{ ui.icon('check') }}Sin tu nombre ni letras muy repetidas</li>
+        <li data-rule="same">{{ ui.icon('check') }}Las dos coinciden</li>
+      </ul>
+      <label for="again">Repite la contraseña nueva</label>
+      <div class="password">
+        <input id="again" name="again" type="password" autocomplete="new-password" maxlength="200" required>
+        <button type="button" class="reveal" aria-controls="again" aria-label="Mostrar contraseña" aria-pressed="false" hidden>{{ ui.icon('eye') }}</button>
+      </div>
+      <button type="submit" id="enter">Guardar contraseña</button>
+    </form>
+  </main>
+</body>
+</html>
