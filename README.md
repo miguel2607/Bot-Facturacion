@@ -33,10 +33,40 @@ py iniciar.py tunel    # además muestra un enlace de internet para compartir
 - El enlace tarda unos minutos en aparecer: Cloudflare demora en publicarlo y el programa espera a que funcione.
 - El enlace del túnel gratuito cambia cada vez que se abre y no tiene garantía de servicio: sirve para demostraciones.
 
+## Año, mes y servicio
+Las facturas se ordenan por su fecha de emisión. En el panel se elige el año, el mes (o todo el año) y el servicio; un punto
+amarillo marca los meses con facturas por pagar. En OneDrive quedan igual: `Facturas/2026/12 - Diciembre/Luz`. Las que no
+tienen una fecha legible van a «Sin fecha»; al corregirles la fecha pasan a su mes, con sus archivos.
+
+## Chat
+«Pregunta sobre…» responde sobre el servicio elegido. **Chat general** es otra conversación: responde sobre todos los servicios
+que esa persona puede ver, y si no se aclara el periodo, sobre el año elegido.
+
+## Ahorro solar
+Es una página aparte de las facturas. Muestra lo que generan los paneles y cuánta energía y dinero ahorran en el año.
+- **Generación**: se lee cada 5 minutos de la página del hotel (`solar_url`), que la recibe de FusionSolar. Solo entrega el día,
+  el mes y el total, así que el panel guarda cada día. Los meses anteriores se escriben con «Escribir meses».
+- **Precio del kWh**: promedio de los recibos de Luz del año (valor de la energía entre los kWh, sin alumbrado ni otros cargos).
+- **Energía comprada**: va en los días que cobra cada recibo (su periodo de consumo), no en su fecha. Si cobra días de dos meses, se
+  reparte según los días. Solo se comparan meses completos. En Facturas, cada recibo sigue en el mes de su fecha.
+- **Ahorro**: energía generada por la diferencia entre el precio de la red y lo que cobran por kWh las facturas de Paneles solares.
+  Esas facturas también completan lo generado en los meses sin lecturas. No cuenta sus otros cobros, como el lucro cesante. Supone que el hotel usa toda la energía de los paneles.
+- Para verla hace falta el permiso «Ahorro solar»; para escribir meses, también el de corregir.
+- Las facturas de compra o mantenimiento de paneles van en Otros.
+
+## Qué correos se leen
+`only_from` en `config.json` es la lista de remitentes que se leen; los demás correos ni se abren. Si se quita, se leen todos.
+Las facturas electrónicas que traen el XML de la DIAN y un NIU conocido se leen directo de ese archivo (`dian.py`), sin gastar IA.
+Los recibos de gas de Efigas llegan solo en PDF y también se leen sin IA (`efigas.py`), aunque un correo traiga varios contratos. `gas_contracts` en `config.json` dice cuáles se guardan: solo el del hotel; los de las casas de campo se omiten.
+
+## Luz o Paneles solares, según el NIU
+En `config.json`, `niu` dice de qué servicio es cada cuenta de energía. Ese número manda sobre lo que opine la IA. Si un recibo de
+energía no trae un NIU legible, o trae uno que no está en la lista, va a Revisar con el motivo.
+
 ## Pagos
 Cada factura llega como **Pendiente**. Al abrirla, «Marcar como pagada» pide la fecha y la pasa a **Pagadas**; desde allí
 se puede devolver. Solo cambia en el panel: los archivos de OneDrive siguen en su carpeta. Los números del menú son las
-facturas por pagar de cada servicio.
+facturas por pagar de cada servicio en el periodo elegido.
 
 ## Usuarios y permisos
 Los administradores entran a **Administración**: indicadores, usuarios e historial de quién hizo qué.
@@ -61,11 +91,14 @@ computador y otra cuando se arregla. El detalle queda en `panel.log`.
 ## config.json
 - `folder_name`: carpeta principal de las facturas.
 - `check_seconds`: cada cuántos segundos se pregunta a Outlook si llegó algo (mínimo 5).
+- `history_months`: la primera vez que se conecta una cuenta, lee también los correos de estos últimos meses, de a pocos y sin
+  frenar los nuevos. Si se cierra el panel, sigue donde iba. Cada correo con adjuntos es una lectura con IA que se paga. `0` lo desactiva.
 - `days_back`: cuántos días hacia atrás se buscan correos. Si el panel estuvo apagado más tiempo, súbelo.
 - `onedrive_permission`: `Files.ReadWrite.AppFolder` solo da acceso a la carpeta de la aplicación, pero
   solo existe en cuentas personales. Con una cuenta de empresa usa `Files.ReadWrite`, que da acceso a
   todo el OneDrive de esa cuenta.
 - `read_junk`: `true` lee también Correo no deseado.
+- `solar_url`: de dónde se lee la generación de los paneles. Sin ella, no se lee.
 - `cloudflared`: ubicación de `cloudflared.exe`, para el túnel.
 - `microsoft_tenant`: `common` acepta cuentas personales y de empresa.
 

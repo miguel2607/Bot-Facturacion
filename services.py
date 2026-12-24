@@ -14,10 +14,13 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from attachments import is_candidate
+from store import NO_DATE, month_of
 
 GRAPH = "https://graph.microsoft.com/v1.0"
 TOKEN_FILE = "microsoft_token.json"
 DELETED_FOLDER = "Facturas borradas"
+MONTHS = ("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre",
+          "Octubre", "Noviembre", "Diciembre")
 TINY_IMAGE = 10_000  # bytes: por debajo son iconos o logos, no se descargan
 log = logging.getLogger("facturas")
 _token_lock = threading.Lock()
@@ -91,6 +94,15 @@ def _access_token(cfg):
     return result["access_token"]
 
 
+def account_id(cfg):
+    """Identifica la cuenta conectada, para saber de cuál ya se cargaron los correos anteriores."""
+    with _token_lock:
+        accounts = _msal_app(cfg)[0].get_accounts()
+    if not accounts:
+        raise NotConnected("La sesión de Microsoft no está iniciada.")
+    return accounts[0]["home_account_id"]
+
+
 def _clean_name(name):
     """Nombre válido en OneDrive, sin perder la extensión."""
     name = re.sub(r'[\\/:*?"<>|#%\x00-\x1f]', "_", name).strip(" .") or "archivo"
@@ -133,9 +145,11 @@ class Microsoft:
     def recent_message_ids(self, days, folder="inbox"):
         since = datetime.now(timezone.utc) - timedelta(days=days)
         # No se filtra por hasAttachments: es falso si la foto va pegada en el cuerpo.
+        only = {a.lower() for a in self.cfg.get("only_from") or []}  # si está vacío, se leen todos
         return [m["id"] for m in self._pages(f"/me/mailFolders/{folder}/messages", {
             "$filter": f"receivedDateTime ge {since:%Y-%m-%dT%H:%M:%SZ}",
-            "$orderby": "receivedDateTime desc", "$select": "id", "$top": 100})]
+            "$orderby": "receivedDateTime desc", "$select": "id,from", "$top": 100})
+                if not only or ((m.get("from") or {}).get("emailAddress") or {}).get("address", "").lower() in only]
 
     def get_message_content(self, msg_id):
         """Devuelve (cabeceras, cuerpo en texto, [(nombre, mime, bytes)] sin filtrar)."""
@@ -186,8 +200,13 @@ class Microsoft:
         self._folders[names] = folder_id
         return folder_id
 
-    def category_folder(self, category):
-        return self.folder(self.cfg["folder_name"], category)
+    def invoice_folder(self, category, issue_date):
+        """Carpeta por año, mes y servicio: Facturas/2026/12 - Diciembre/Luz."""
+        month = month_of(issue_date)
+        if month == NO_DATE:
+            return self.folder(self.cfg["folder_name"], "Sin fecha", category)
+        year, number = month.split("-")
+        return self.folder(self.cfg["folder_name"], year, f"{number} - {MONTHS[int(number) - 1]}", category)
 
     def upload_file(self, folder_id, filename, data, mime):
         # rename: si ya hay un archivo con ese nombre, no lo reemplaza.
@@ -206,15 +225,16 @@ class Microsoft:
             "parentReference": {"id": folder_id},
             "@microsoft.graph.conflictBehavior": "rename"})
 
-    def set_deleted(self, file_ids, category, deleted):
+    def set_deleted(self, file_ids, category, issue_date, deleted):
         """Lleva los archivos a "Facturas borradas" o los devuelve."""
         if file_ids:
-            home, bin_ = self.category_folder(category), self.folder(DELETED_FOLDER)
+            home, bin_ = self.invoice_folder(category, issue_date), self.folder(DELETED_FOLDER)
             self._move_all(file_ids, *((home, bin_) if deleted else (bin_, home)))
 
-    def change_category(self, file_ids, old, new):
-        if file_ids and old != new:
-            self._move_all(file_ids, self.category_folder(old), self.category_folder(new))
+    def refile(self, file_ids, old, new):
+        """Cambia los archivos de carpeta. old y new son (servicio, fecha de la factura)."""
+        if file_ids and (old[0], month_of(old[1])) != (new[0], month_of(new[1])):
+            self._move_all(file_ids, self.invoice_folder(*old), self.invoice_folder(*new))
 
     def _move_all(self, file_ids, source, target):
         """Mueve todos los archivos. Si uno falla, devuelve los anteriores a su sitio."""

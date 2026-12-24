@@ -37,10 +37,6 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const invoicesText = (n) => plural(n, 'factura', 'facturas');
 const whole = (value, currency) => (value === null ? 'Sin dato' : money(Math.round(value), currency));
 
-function facts(target, list) {
-  target.replaceChildren(...list.map(([label, value]) => el('div', {}, el('dt', { textContent: label }), el('dd', { textContent: value }))));
-}
-
 function deltaText(data) {
   const old = data.previous;
   if (!old) return 'Suma de todas las facturas del panel.';
@@ -49,14 +45,6 @@ function deltaText(data) {
   const amount = whole(old.amount, data.currency).replace(' ', '\u00a0');
   if (!Number.isFinite(change) || !change) return `Casi igual que del ${old.label} (${amount}).`;
   return `${Math.abs(change)} % ${change > 0 ? 'más' : 'menos'} que del ${old.label} (${amount}).`;
-}
-
-function niceSteps(max) {
-  if (!max) return [];
-  const raw = max / 3;
-  const base = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((n) => n * base).find((n) => n >= raw);
-  return Array.from({ length: Math.ceil(max / step) }, (_, i) => (i + 1) * step);
 }
 
 function drawTime(data, animate) {
@@ -403,6 +391,7 @@ const EVENTS = {
   'Devolvió una factura a pendientes': ['facturas', 'undo'], 'Creó un usuario': ['usuarios', 'user-plus'],
   'Cambió permisos': ['usuarios', 'sliders'], 'Dio una clave temporal': ['usuarios', 'key'],
   'Quitó un usuario': ['usuarios', 'user-minus'], 'Cambió su contraseña': ['usuarios', 'key'],
+  'Cambió la generación solar': ['facturas', 'sun'],
   'Entró al panel': ['entradas', 'enter'],
 };
 const PAGE = 40;

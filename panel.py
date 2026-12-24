@@ -19,10 +19,11 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 import avisos
 import indicadores
-from extractor import answer_question
+import solar
+from extractor import HIDDEN, answer_general, answer_question
 from pipeline import process_new
-from services import Microsoft, NotConnected, NotFound
-from store import MIN_PASSWORD, USER_NAME, Store, other_data, password_problem, to_number
+from services import MONTHS, Microsoft, NotConnected, NotFound
+from store import MIN_PASSWORD, NO_DATE, USER_NAME, Store, month_of, other_data, password_problem, to_number
 
 CFG = json.load(open("config.json", encoding="utf-8"))
 STORE = Store(CFG["db_path"])
@@ -124,7 +125,7 @@ def admin_required(view):
     return login_required(wrapper)
 
 
-PAGES = {"index", "admin_page", "history_page", "password_page"}  # el resto contesta datos
+PAGES = {"index", "solar_page", "admin_page", "history_page", "password_page"}  # el resto contesta datos
 
 
 def visible():
@@ -133,9 +134,30 @@ def visible():
     return [c for c in CFG["categories"] if mine is None or c in mine]
 
 
+def sees_solar():
+    return g.user["categories"] is None or solar.NAME in g.user["categories"]
+
+
+def solar_required(view):
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        if not sees_solar():
+            return redirect(url_for("index")) if view.__name__ in PAGES else (
+                jsonify(error="No tienes permiso para ver los paneles solares."), 403)
+        return view(*args, **kwargs)
+    return login_required(wrapper)
+
+
 def visible_counts():
-    counts = dict(STORE.pending_counts())
-    return {c: counts.get(c, 0) for c in visible()}
+    """{servicio: {mes: [por pagar, total]}}"""
+    counts = STORE.period_counts()
+    return {c: counts.get(c, {}) for c in visible()}
+
+
+def read_period(value):
+    """Un año ("2026"), un mes ("2026-12") o NO_DATE; None si no es válido."""
+    ok = isinstance(value, str) and (value == NO_DATE or re.fullmatch(r"20\d\d(-(0[1-9]|1[0-2]))?", value))
+    return value if ok else None
 
 
 def find_invoice(invoice_id):
@@ -208,6 +230,21 @@ def watch_mail():
         time.sleep(max(5, CFG["check_seconds"]))
 
 
+def watch_solar():
+    """Guarda cada pocos minutos lo que generan los paneles: la página del hotel no conserva los días anteriores."""
+    last = None
+    while True:
+        error = None
+        try:
+            STORE.save_solar(solar.read_plant(CFG["solar_url"]))
+        except Exception as exc:
+            error = str(exc)
+        if error and not last:  # se escribe una vez, no en cada vuelta
+            log.warning("No se pudo leer los paneles solares: %s", error)
+        last = error
+        time.sleep(300)
+
+
 def make_backups():
     alarm = avisos.Alarm("Copias de seguridad")
     while True:
@@ -233,8 +270,50 @@ def security_headers(resp):
 @app.get("/")
 @login_required
 def index():
-    return render_template("panel.html", categories=list(visible_counts().items()),
-                           max_question=MAX_QUESTION, mail_error=_mail_error, user=g.user)
+    if not visible():  # solo tiene permiso para los paneles solares
+        return redirect(url_for("solar_page"))
+    return render_template("panel.html", categories=visible(), periods=visible_counts(), months=MONTHS,
+                           max_question=MAX_QUESTION, mail_error=_mail_error, user=g.user, solar=sees_solar())
+
+
+# ---------- Paneles solares ----------
+@app.get("/solar")
+@solar_required
+def solar_page():
+    return render_template("solar.html", user=g.user, invoices=bool(visible()))
+
+
+@app.get("/solar/datos")
+@solar_required
+def solar_data():
+    today = date.today()
+    year = request.args.get("year") or str(today.year)
+    if not re.fullmatch(r"20\d\d", year):
+        return jsonify(error="Ese año no existe."), 400
+    readings, manual, latest = STORE.solar()
+    return jsonify(solar.summary(year, readings, manual, STORE.all_invoices(), latest, today))
+
+
+@app.post("/solar/meses")
+@solar_required
+def solar_months():
+    if not g.user["can_change"]:
+        return jsonify(error="No tienes permiso para cambiar estos datos."), 403
+    data = request.get_json(silent=True) if request.is_json else None
+    if not isinstance(data, dict):
+        return jsonify(error="Petición no válida."), 415
+    readings, before, _ = STORE.solar()
+    try:
+        months = solar.read_months(data, readings, date.today(), solar.solar_bills(STORE.all_invoices())[0])
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    changed = {m: kwh for m, kwh in months.items() if before.get(m) != kwh}
+    if changed:
+        STORE.set_solar_months(changed)
+        STORE.add_event(g.user["name"], "Cambió la generación solar", "; ".join(
+            f"{MONTHS[int(m[5:]) - 1]} {m[:4]}: " + ("borrado" if kwh is None else f"{_money(kwh, None)} kWh")
+            for m, kwh in sorted(changed.items())))
+    return jsonify(ok=True)
 
 
 @app.route("/clave", methods=["GET", "POST"])
@@ -264,7 +343,7 @@ def password_page():
 @app.get("/admin")
 @admin_required
 def admin_page():
-    return render_template("admin.html", user=g.user, categories=CFG["categories"],
+    return render_template("admin.html", user=g.user, categories=permissions_list(),
                            periods=indicadores.PERIODS)
 
 
@@ -290,15 +369,19 @@ def _temporary_password():
     return "-".join("".join(secrets.choice(letters) for _ in range(4)) for _ in range(4))
 
 
+def permissions_list():
+    return [*CFG["categories"], solar.NAME]
+
+
 def _read_permissions(data):
     admin, services, can_change = data.get("admin"), data.get("categories"), data.get("can_change")
     if not isinstance(admin, bool) or not isinstance(can_change, bool):
         raise ValueError("Petición no válida.")
     if admin or services is None:
         return admin, None, admin or can_change
-    if not isinstance(services, list) or not services or any(s not in CFG["categories"] for s in services):
+    if not isinstance(services, list) or not services or any(s not in permissions_list() for s in services):
         raise ValueError("Elige al menos un servicio.")
-    return admin, [c for c in CFG["categories"] if c in services], can_change
+    return admin, [c for c in permissions_list() if c in services], can_change
 
 
 def _describe(admin, services, can_change):
@@ -368,11 +451,16 @@ def invoices():
     category = request.args.get("category")
     if category not in visible():
         return jsonify(error="Ese servicio no existe o no tienes permiso para verlo."), 400
+    period = read_period(request.args.get("periodo"))
+    if not period:
+        return jsonify(error="Ese periodo no existe."), 400
     fields = ("id", "provider", "nit", "invoice_number", "issue_date", "due_date",
               "currency", "summary", "review_reason",
               "category_reason")
     rows = []
     for inv in STORE.invoices_by_category(category):
+        if not month_of(inv.get("issue_date")).startswith(period):
+            continue
         row = {f: inv.get(f) for f in fields}
         row.update({f: to_number(inv.get(f)) for f in ("subtotal", "tax", "total")})
         row["files"] = max(0, len(inv.get("onedrive_files") or []) - 1)  # el último es el resumen
@@ -384,15 +472,15 @@ def invoices():
             for it in inv.get("items") or [] if isinstance(it, dict)
         ]
         rows.append(row)
-    return jsonify(invoices=rows, counts=visible_counts())
+    return jsonify(invoices=rows, periods=visible_counts())
 
 
 @app.get("/estado")
 @login_required
 def state():
     """Lo consulta la página cada pocos segundos para saber si hay algo nuevo."""
-    newest, category, count, paid = STORE.newest(visible())
-    return jsonify(newest=newest, category=category, count=count, paid=paid, mail_error=_mail_error)
+    newest, category, issue_date, count, paid = STORE.newest(visible())
+    return jsonify(newest=newest, category=category, month=month_of(issue_date), count=count, paid=paid, mail_error=_mail_error)
 
 
 def _money(value, currency):
@@ -523,6 +611,7 @@ def correct_invoice(invoice_id):
         if not inv:
             return jsonify(error="Esa factura ya no está. Recarga la página."), 404
         old_category = inv["category"]
+        old, place = (old_category, inv.get("issue_date")), (new["category"], new["issue_date"])
         labels = {**TEXTS, **DATES, **AMOUNTS, "currency": "Moneda", "category": "Servicio"}
         before = {k: to_number(inv.get(k)) if k in AMOUNTS else inv.get(k) or None for k in labels}
 
@@ -533,7 +622,7 @@ def correct_invoice(invoice_id):
 
         changes = [f"{labels[k]}: {show(before, k)} → {show(new, k)}" for k in labels if before[k] != new[k]]
         if not changes and not (inv.get("review_reason") and new["category"] != "Revisar"):
-            return jsonify(ok=True, category=old_category, message="No había nada que cambiar")
+            return jsonify(ok=True, category=old_category, month=month_of(old[1]), message="No había nada que cambiar")
         inv.update(new)
         inv["corrected_by"] = g.user["name"]
         inv["corrections"] = [*(inv.get("corrections") or []), *changes]
@@ -541,7 +630,7 @@ def correct_invoice(invoice_id):
             inv["review_reason"] = None  # una persona ya la comprobó
         ms, files = Microsoft(CFG), inv.get("onedrive_files")
         try:
-            ms.change_category(files, old_category, new["category"])
+            ms.refile(files, old, place)
         except Exception:
             app.logger.exception("Error moviendo archivos en OneDrive")
             return jsonify(error="No se pudo conectar con OneDrive, así que no se cambió nada. "
@@ -550,12 +639,12 @@ def correct_invoice(invoice_id):
             STORE.update_invoice(invoice_id, inv)
         except sqlite3.IntegrityError:
             try:
-                ms.change_category(files, new["category"], old_category)
+                ms.refile(files, place, old)
             except Exception:
                 app.logger.exception("Error devolviendo archivos en OneDrive")
             return jsonify(error="Ya hay otra factura con ese NIT y ese número."), 409
     STORE.add_event(g.user["name"], "Corrigió una factura", f"{_label(inv)}. " + ". ".join(changes))
-    return jsonify(ok=True, category=new["category"], message="Factura corregida")
+    return jsonify(ok=True, category=new["category"], month=month_of(place[1]), message="Factura corregida")
 
 
 @app.post("/facturas/<int:invoice_id>/pago")
@@ -590,10 +679,10 @@ def pay_invoice(invoice_id):
     return jsonify(ok=True, message="Pago guardado" if paid else "La factura está pendiente otra vez")
 
 
-def _delete(invoice_id, file_ids, category):
+def _delete(invoice_id, file_ids, category, issue_date):
     try:
         # file_ids es None en facturas anteriores a OneDrive: no hay nada que mover.
-        Microsoft(CFG).set_deleted(file_ids, category, True)
+        Microsoft(CFG).set_deleted(file_ids, category, issue_date, True)
     except Exception:
         app.logger.exception("Error moviendo archivos en OneDrive")
         return jsonify(error="No se pudo conectar con OneDrive, así que no se borró nada. "
@@ -607,14 +696,14 @@ def _delete(invoice_id, file_ids, category):
     return jsonify(ok=True)
 
 
-def _restore(invoice_id, file_ids, category):
+def _restore(invoice_id, file_ids, category, issue_date):
     try:
         STORE.restore_invoice(invoice_id)
     except sqlite3.IntegrityError:
         return jsonify(error="No se puede recuperar: esa misma factura ya está en la lista."), 409
     STORE.add_event(g.user["name"], "Recuperó una factura", _label(STORE.invoice(invoice_id)))
     try:
-        Microsoft(CFG).set_deleted(file_ids, category, False)
+        Microsoft(CFG).set_deleted(file_ids, category, issue_date, False)
     except Exception:
         app.logger.exception("Error recuperando archivos de OneDrive")
         return jsonify(ok=True, warning="Factura recuperada, pero sus archivos siguen en la carpeta "
@@ -633,35 +722,66 @@ def _history(turns):
     return messages
 
 
+def _question(data):
+    text = data.get("question")
+    return text.strip()[:MAX_QUESTION] if isinstance(text, str) else ""  # la página ya limita el largo
+
+
+def _chat_failed():
+    app.logger.exception("Error respondiendo una pregunta")
+    return jsonify(error="La IA no pudo responder. Revisa la conexión y el saldo "
+                         "de la API, y vuelve a intentarlo."), 502
+
+
+def _chat_reply(answer, included, available):
+    if not answer.strip():
+        return jsonify(error="La IA devolvió una respuesta vacía. Vuelve a intentarlo."), 502
+    return jsonify(answer=answer, included=included, available=available)
+
+
 @app.post("/chat")
 @login_required
 def chat():
     data = request.get_json(silent=True)
     data = data if isinstance(data, dict) else {}
     category = data.get("category")
-    question = data.get("question")
-    question = question.strip() if isinstance(question, str) else ""
+    question = _question(data)
     if category not in visible() or not question:
         return jsonify(error="Elige un servicio y escribe una pregunta."), 400
-    if len(question) > MAX_QUESTION:
-        return jsonify(error=f"La pregunta supera los {MAX_QUESTION} caracteres."), 400
 
-    rows = STORE.invoices_by_category(category)
+    rows, period = STORE.invoices_by_category(category), read_period(data.get("period"))
+    if period:  # si no caben todas, que la IA vea primero las que hay en pantalla
+        rows.sort(key=lambda r: not month_of(r.get("issue_date")).startswith(period))
     for row in rows:
         row["enlace"] = url_for("invoice_summary", invoice_id=row["id"], _external=True)
         row["estado_pago"] = f"pagada el {row['paid_at']}" if row.get("paid_at") else "pendiente"
-        for key in ("id", "paid_at", "paid_by", "onedrive_files", "drive_files", "drive_link", "corrected_by"):  # la IA no lo necesita
+        for key in ("id", *HIDDEN):
             row.pop(key, None)
     try:
         answer, included = answer_question(
-            CFG, category, rows, question, _history(data.get("turns")))
+            CFG, category, rows, question, _history(data.get("turns")), period)
     except Exception:
-        app.logger.exception("Error respondiendo una pregunta")
-        return jsonify(error="La IA no pudo responder. Revisa la conexión y el saldo "
-                             "de la API, y vuelve a intentarlo."), 502
-    if not answer.strip():
-        return jsonify(error="La IA devolvió una respuesta vacía. Vuelve a intentarlo."), 502
-    return jsonify(answer=answer, included=included, available=len(rows))
+        return _chat_failed()
+    return _chat_reply(answer, included, len(rows))
+
+
+@app.post("/chat/general")
+@login_required
+def general_chat():
+    """Preguntas sobre todos los servicios que esta persona puede ver."""
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    question, year = _question(data), data.get("year")
+    if not question or not isinstance(year, str) or not re.fullmatch(r"20\d\d", year):
+        return jsonify(error="Escribe una pregunta."), 400
+    services = visible()
+    rows = [inv for inv in STORE.all_invoices() if inv["category"] in services]
+    link = url_for("invoice_summary", invoice_id=0, _external=True).replace("/0/", "/ID/")
+    try:
+        answer, included = answer_general(CFG, rows, question, _history(data.get("turns")), year, link)
+    except Exception:
+        return _chat_failed()
+    return _chat_reply(answer, included, len(rows))
 
 
 if __name__ == "__main__":
@@ -677,6 +797,8 @@ if __name__ == "__main__":
     avisos.setup_logging()
     threading.Thread(target=watch_mail, daemon=True).start()
     threading.Thread(target=make_backups, daemon=True).start()
+    if CFG.get("solar_url"):
+        threading.Thread(target=watch_solar, daemon=True).start()
     log.info("Panel abierto en http://localhost:%s", PORT)
     # Solo escucha en este computador; desde fuera se entra por el túnel, que pone el https.
     serve(app, host="127.0.0.1", port=PORT, threads=8, ident=None, clear_untrusted_proxy_headers=False,

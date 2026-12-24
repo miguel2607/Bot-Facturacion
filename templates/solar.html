@@ -1,0 +1,140 @@
+{% import '_iconos.html' as ui with context %}
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#3b1637">
+  <title>Ahorro solar, Hotel Mocawa Resort</title>
+  <link rel="icon" href="{{ url_for('static', filename='img/icono.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='panel.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='admin.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='solar.css') }}">
+  <script src="{{ url_for('static', filename='comun.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='solar.js') }}" defer></script>
+</head>
+<body class="admin solar">
+  {{ ui.sprite() }}
+  <header class="services">
+    <img class="logo" src="{{ url_for('static', filename='img/mocawa-logo.png') }}" width="407" height="147" alt="Hotel Mocawa Resort, sostenible y accesible">
+    <nav aria-label="Secciones">
+      <ul>
+        <li class="door" aria-hidden="true"></li>
+        <li><a href="{{ url_for('solar_page') }}" aria-current="page">{{ ui.icon('sun') }}Ahorro solar</a></li>
+        {% if invoices %}<li><a href="{{ url_for('index') }}">{{ ui.icon('receipt') }}Facturas</a></li>{% endif %}
+        {% if user.admin %}<li><a href="{{ url_for('admin_page') }}">{{ ui.icon('sliders') }}Administrar</a></li>{% endif %}
+      </ul>
+    </nav>
+    {{ ui.account(user, [('Cambiar clave', url_for('password_page'), 'key')]) }}
+  </header>
+
+  <main class="office">
+    <section aria-labelledby="solar-title">
+      <div class="office-head">
+        <h1 id="solar-title">Ahorro solar</h1>
+        <div id="years" class="periods" role="group" aria-label="Año"></div>
+      </div>
+      <p id="solar-error" class="review-note" role="alert" hidden></p>
+      <div id="board" class="board waiting-first">
+        <div id="sky" class="sky">
+          <svg class="scene" viewBox="0 0 640 340" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+            <defs>
+              <radialGradient id="glow"><stop offset="0" stop-color="#ffd35c" stop-opacity=".85"/><stop offset=".35" stop-color="#f5b305" stop-opacity=".35"/><stop offset="1" stop-color="#f5b305" stop-opacity="0"/></radialGradient>
+              <linearGradient id="cell" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b2d66"/><stop offset="1" stop-color="#2b0f28"/></linearGradient>
+            </defs>
+            <g class="stars"><circle cx="150" cy="60" r="1.5"/><circle cx="232" cy="28" r="2"/><circle cx="318" cy="74" r="1.3"/><circle cx="402" cy="36" r="1.8"/><circle cx="486" cy="88" r="1.4"/><circle cx="548" cy="30" r="2"/><circle cx="604" cy="112" r="1.5"/><circle cx="96" cy="128" r="1.3"/></g>
+            <path class="moon" d="M520 58a34 34 0 1 0 26 54 30 30 0 0 1-26-54z"/>
+            <path class="path" d="M110 290a230 230 0 0 1 460 0"/>
+            <g id="orbit" class="orbit"><circle class="halo" cx="110" cy="290" r="120" fill="url(#glow)"/><circle class="sun-disc" cx="110" cy="290" r="27"/></g>
+            <path class="far" d="M-900 330C-600 322-260 300-120 268L-60 286 70 214l52 30 84-78 66 62 58-36 82 58 74-66 70 54 84-44v146H-900z"/>
+            <path class="near" d="M-900 338C-560 336-240 330 0 296c90-34 170-30 262-8s190 14 378-24v76H-900z"/>
+            <g class="hotel"><path d="M528 236h70v58h-70zM546 214h34v22h-34z"/><path class="roof" d="M520 236h86v6h-86zM540 210h46v5h-46z"/><path class="lit" d="M538 250h10v11h-10zM558 250h10v11h-10zM578 250h10v11h-10zM538 270h10v11h-10zM578 270h10v11h-10zM558 272h10v22h-10zM558 220h10v10h-10z"/></g>
+            <path class="cable" d="M420 306c44 10 74 2 104-14"/><path class="current" d="M420 306c44 10 74 2 104-14"/>
+            <g class="array">
+              <path class="leg" d="M262 304v16M398 304v16"/>
+              <path class="glass" d="M246 252h152l26 52H222z"/>
+              <path class="wire" d="M284 252l-12.5 52M322 252v52M360 252l13 52M238 269h168.500M230 286h185"/>
+              <path class="shine" d="M262 252h26l-26 52h-32z"/>
+            </g>
+          </svg>
+          <div class="sky-text">
+            <p id="plant" class="plant" role="status"></p>
+            <h2 id="saved-label"></h2>
+            <p class="saved"><span id="saved" class="saved-number"></span> <span id="saved-unit" class="saved-unit">kWh</span></p>
+            <p id="saved-note" class="saved-note"></p>
+          </div>
+          <dl id="live" class="live"></dl>
+        </div>
+
+        <div class="versus">
+          <section aria-labelledby="mix-title">
+            <h2 id="mix-title">De dónde vino la energía</h2>
+            <div id="mix"></div>
+          </section>
+          <dl id="facts" class="side-figures"></dl>
+        </div>
+
+        <section class="year-block" aria-labelledby="months-title">
+          <div class="chart-head">
+            <h2 id="months-title">Energía de cada mes</h2>
+            <ul class="legend"><li class="is-sun">Generada por los paneles</li><li class="is-grid">Comprada, según los recibos de luz</li><li id="some-days" class="is-grid is-some" hidden>Los recibos cubren solo una parte del mes</li></ul>
+          </div>
+          <div id="months" class="time"></div>
+          <div id="missing" class="missing" hidden>
+            <p id="missing-text"></p>
+            {% if user.can_change %}<button type="button" id="fill" class="secondary">Escribir meses</button>{% endif %}
+          </div>
+        </section>
+
+        <section id="each-block" class="year-block" aria-labelledby="each-title">
+          <h2 id="each-title">Mes a mes</h2>
+          <ol id="each" class="each"></ol>
+        </section>
+
+        <section id="days-block" class="year-block" aria-labelledby="days-title">
+          <h2 id="days-title">Generada en los últimos 30 días</h2>
+          <div id="days" class="time"></div>
+        </section>
+
+        <section class="impact" aria-labelledby="impact-title">
+          <div><h2 id="impact-title">Lo que gana el planeta</h2><p>Desde que se instalaron los paneles, con las mismas cuentas aproximadas de la página del hotel.</p></div>
+          <ul>
+            <li>{{ ui.icon('leaf') }}<b id="co2"></b><span>de CO₂ evitadas</span></li>
+            <li>{{ ui.icon('tree') }}<b id="trees"></b><span>árboles equivalentes</span></li>
+            <li>{{ ui.icon('car') }}<b id="km"></b><span>en carro evitados</span></li>
+          </ul>
+        </section>
+
+        <details class="how">
+          <summary>Cómo se calcula el ahorro</summary>
+          <ul>
+            <li>La energía generada sale de los paneles, por la misma conexión de la página del hotel. En los meses anteriores, de los kWh que cobran las facturas de Paneles solares.</li>
+            <li id="how-price"></li>
+            <li id="how-money"></li>
+            <li>Supone que el hotel usa toda la energía de los paneles.</li>
+            <li>La energía comprada va en el mes en que se usó, no en el que llegó el recibo. Si un recibo cobra días de dos meses, se reparte según los días de cada uno, como si todos los días se gastara lo mismo.</li>
+            <li>«De dónde vino la energía» solo compara meses terminados que tienen todos sus días en los recibos y en los paneles.</li>
+          </ul>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="fill-dialog" class="edit" aria-labelledby="fill-title">
+    <form id="fill-form" novalidate>
+      <h2 id="fill-title"></h2>
+      <p>Escribe los kWh que generaron los paneles cada mes. Están en la aplicación FusionSolar. Deja vacío el que no sepas.</p>
+      <div id="fill-months" class="fill-months"></div>
+      <p id="fill-error" class="confirm-error" role="alert" hidden></p>
+      <div class="confirm-actions">
+        <button type="button" class="secondary" id="fill-cancel">Cancelar</button>
+        <button type="submit" id="fill-save" class="save">Guardar meses</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="tip" class="tip" role="status" hidden></div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <noscript>Esta página necesita JavaScript.</noscript>
+</body>
+</html>

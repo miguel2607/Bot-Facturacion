@@ -182,8 +182,8 @@ legend { padding: 0; margin-bottom: .5rem; font-weight: 600; }
   body.admin .door { border: 0; border-radius: 12px; background: var(--lilac-deep); box-shadow: none; }
   .phone-only { display: block; }
   body.admin nav :is(button, a) { position: relative; display: grid; justify-content: stretch; justify-items: center; align-content: center; gap: .125rem; width: 100%; min-height: 3.25rem; padding: 0; border-radius: 12px; color: var(--ink-soft); font-size: .8125rem; line-height: 1.2; text-align: center; text-decoration: none; transition: color .25s, transform .2s var(--spring); }
-  body.admin nav button:not([aria-current]):hover { padding: 0; background: none; }
-  body.admin nav button[aria-current] { color: var(--orchid-dark); }
+  body.admin .services nav :is(button, a):not([aria-current]):hover { padding: 0; background: none; }
+  body.admin nav [aria-current] { color: var(--orchid-dark); }
   body.admin nav :active { transform: scale(.95); }
   body.admin nav :focus-visible { outline-color: var(--orchid); outline-offset: -3px; }
 

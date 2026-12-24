@@ -44,6 +44,15 @@ def to_number(value):
     return number if math.isfinite(number) else None
 
 
+NO_DATE = "sin-fecha"
+
+
+def month_of(issue_date):
+    """Mes de una factura, "2026-12"; NO_DATE si la fecha falta o no se entiende."""
+    found = re.match(r"(20\d\d-(0[1-9]|1[0-2]))-\d\d", str(issue_date or ""))
+    return found[1] if found else NO_DATE
+
+
 def other_data(invoice):
     """Datos adicionales leídos en la factura: [(etiqueta, valor)]."""
     extras = invoice.get("other_data")
@@ -85,6 +94,12 @@ class Store:
                     deleted_at TEXT DEFAULT CURRENT_TIMESTAMP
                 );
                 CREATE TABLE IF NOT EXISTS users (name TEXT PRIMARY KEY, hash TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+                -- Paneles solares, en kWh: la última lectura de cada día y los meses escritos a mano.
+                CREATE TABLE IF NOT EXISTS solar_days (
+                    day TEXT PRIMARY KEY, at TEXT, kwh REAL, month REAL, total REAL
+                );
+                CREATE TABLE IF NOT EXISTS solar_months (month TEXT PRIMARY KEY, kwh REAL NOT NULL);
                 -- Quién hizo qué y cuándo (hora de este computador).
                 CREATE TABLE IF NOT EXISTS events (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -174,6 +189,43 @@ class Store:
             return self.db.execute("SELECT at, user, action, detail FROM events "
                                    "ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
 
+    def setting(self, key):
+        with self.lock:
+            row = self.db.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return row and row[0]
+
+    def set_setting(self, key, value):
+        with self.lock, self.db:
+            self.db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES (?,?)", (key, value))
+
+    # ---------- Paneles solares ----------
+    def save_solar(self, r):
+        """Guarda la lectura del día si es más nueva que la que había."""
+        with self.lock, self.db:
+            self.db.execute(
+                "INSERT INTO solar_days(day, at, kwh, month, total) VALUES (?,?,?,?,?) "
+                "ON CONFLICT(day) DO UPDATE SET at=excluded.at, kwh=excluded.kwh, month=excluded.month, "
+                "total=excluded.total WHERE excluded.at > solar_days.at",
+                (r["at"][:10], r["at"], r["day"], r["month"], r["total"]))
+            self.db.execute("INSERT OR REPLACE INTO settings(key, value) VALUES ('solar', ?)", (json.dumps(r),))
+
+    def solar(self):
+        """(lecturas por día, {mes: kWh escritos a mano}, la última lectura o None)."""
+        with self.lock:
+            days = self.db.execute("SELECT day, kwh, month, total FROM solar_days ORDER BY day").fetchall()
+            manual = dict(self.db.execute("SELECT month, kwh FROM solar_months"))
+            latest = self.db.execute("SELECT value FROM settings WHERE key='solar'").fetchone()
+        return ([dict(zip(("day", "kwh", "month", "total"), d)) for d in days], manual,
+                latest and json.loads(latest[0]))
+
+    def set_solar_months(self, months):
+        with self.lock, self.db:
+            for month, kwh in months.items():
+                if kwh is None:
+                    self.db.execute("DELETE FROM solar_months WHERE month=?", (month,))
+                else:
+                    self.db.execute("INSERT OR REPLACE INTO solar_months(month, kwh) VALUES (?,?)", (month, kwh))
+
     # ---------- Correos y facturas ----------
     def is_processed(self, msg_id):
         with self.lock:
@@ -239,11 +291,11 @@ class Store:
                  r.get("currency"), json.dumps(r, ensure_ascii=False), invoice_id))
 
     def newest(self, categories):
-        """(id de la última factura de esos servicios, su categoría, cuántas hay, cuántas pagadas)."""
+        """(id de la última factura de esos servicios, su categoría, su fecha, cuántas hay, cuántas pagadas)."""
         marks = ",".join("?" * len(categories))
         with self.lock:
             return self.db.execute(
-                "SELECT COALESCE(MAX(id), 0), category, COUNT(*), "
+                "SELECT COALESCE(MAX(id), 0), category, issue_date, COUNT(*), "
                 "COUNT(json_extract(data_json, '$.paid_at')) FROM invoices "
                 f"WHERE category IN ({marks})", categories).fetchone()
 
@@ -261,12 +313,12 @@ class Store:
             return self.db.execute("SELECT COUNT(*) FROM deleted_invoices").fetchone()[0]
 
     def invoice_files(self, table, invoice_id):
-        """(ids de OneDrive, o None si es anterior a OneDrive; categoría); None si no existe."""
+        """(ids de OneDrive, o None si es anterior a OneDrive; categoría; fecha); None si no existe."""
         with self.lock:
             row = self.db.execute(
-                f"SELECT data_json, category FROM {table} WHERE id=?", (invoice_id,)
+                f"SELECT data_json, category, issue_date FROM {table} WHERE id=?", (invoice_id,)
             ).fetchone()
-        return row and (json.loads(row[0]).get("onedrive_files"), row[1])
+        return row and (json.loads(row[0]).get("onedrive_files"), row[1], row[2])
 
     def _move(self, source, target, invoice_id):
         columns = ("id, msg_id, category, provider, nit, invoice_number, issue_date, "
@@ -286,10 +338,15 @@ class Store:
         """Falla con sqlite3.IntegrityError si la misma factura volvió a entrar."""
         return self._move("deleted_invoices", "invoices", invoice_id)
 
-    def pending_counts(self):
-        """Facturas por pagar de cada servicio."""
+    def period_counts(self):
+        """{servicio: {mes: [por pagar, total]}}"""
         with self.lock:
-            return self.db.execute(
-                "SELECT category, COUNT(*) FROM invoices "
-                "WHERE json_extract(data_json, '$.paid_at') IS NULL GROUP BY category"
-            ).fetchall()
+            rows = self.db.execute(
+                "SELECT category, issue_date, COUNT(*) - COUNT(json_extract(data_json, '$.paid_at')), COUNT(*) "
+                "FROM invoices GROUP BY category, issue_date").fetchall()
+        counts = {}
+        for category, issue_date, pending, total in rows:
+            entry = counts.setdefault(category, {}).setdefault(month_of(issue_date), [0, 0])
+            entry[0] += pending
+            entry[1] += total
+        return counts

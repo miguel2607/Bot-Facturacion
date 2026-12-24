@@ -25,7 +25,7 @@
         <li class="phone-only"><a href="{{ url_for('index') }}">{{ ui.icon('receipt') }}Facturas</a></li>
       </ul>
     </nav>
-    {{ ui.account(user, [('Ver facturas', url_for('index'), 'receipt'), ('Cambiar clave', url_for('password_page'), 'key')]) }}
+    {{ ui.account(user, [('Ver facturas', url_for('index'), 'receipt'), ('Ahorro solar', url_for('solar_page'), 'sun'), ('Cambiar clave', url_for('password_page'), 'key')]) }}
   </header>
 
   <main class="office">
@@ -106,16 +106,17 @@
       <fieldset>
         <legend>Tipo de usuario</legend>
         <div class="kind-choices">
-          <label class="kind"><input type="radio" name="kind" value="user">{{ ui.icon('user') }}<b>Usuario</b><span>Ve los servicios que elijas</span></label>
+          <label class="kind"><input type="radio" name="kind" value="user">{{ ui.icon('user') }}<b>Usuario</b><span>Ve lo que elijas</span></label>
           <label class="kind"><input type="radio" name="kind" value="admin">{{ ui.icon('sliders') }}<b>Administrador</b><span>Ve todo y maneja usuarios</span></label>
         </div>
       </fieldset>
       <div id="limits" class="limits"><div>
         <fieldset>
-          <legend>Facturas que puede ver</legend>
+          <legend>Qué puede ver</legend>
           <div class="service-choices">
             {% for name in categories %}<label class="pick"><input type="checkbox" name="service" value="{{ name }}">{{ ui.icon('check') }}{{ name }}</label>{% endfor %}
           </div>
+          <p class="quiet">Ahorro solar muestra también los totales de los recibos de luz.</p>
           <label class="switch"><span><b>Todos los servicios</b></span><input type="checkbox" role="switch" id="all-services"></label>
           <label class="switch"><span><b>Corregir, borrar y marcar pagos</b>Apagado, solo puede ver y preguntar.</span><input type="checkbox" role="switch" name="can_change"></label>
         </fieldset>

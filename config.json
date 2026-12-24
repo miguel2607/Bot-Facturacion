@@ -10,17 +10,34 @@
   ],
   "category_help": {
     "Agua": "servicio de acueducto y alcantarillado, o suministro de agua en carrotanque. El agua embotellada va en Otros",
-    "Luz": "servicio de energía eléctrica de la red, con su alumbrado público. Los bombillos, cables y reparaciones eléctricas van en Otros",
+    "Luz": "recibo de energía eléctrica con NIU 256812, con su alumbrado público. Los bombillos, cables y reparaciones eléctricas van en Otros",
     "Gas": "gas natural por red, gas propano y cilindros o pipetas. La gasolina y los demás combustibles van en Otros",
-    "Paneles solares": "todo lo de energía solar: paneles, inversores y baterías solares, su instalación, mantenimiento, arriendo o financiación, y la energía que cobra una empresa solar",
+    "Paneles solares": "recibo de energía con NIU 355429. La compra, instalación o mantenimiento de paneles va en Otros",
     "Otros": "cualquier factura legible que no sea de las anteriores"
   },
+  "niu": {
+    "256812": "Luz",
+    "355429": "Paneles solares"
+  },
+  "gas_contracts": [
+    "622852"
+  ],
+  "provider_names": {
+    "800052640": "EDEQ"
+  },
+  "only_from": [
+    "efacturaedeq@grupo-epm.com.co",
+    "factdigitalgrupoepm@app.epm.co",
+    "facturaciondigital@efigas.com.co"
+  ],
   "model": "claude-haiku-5-5",
+  "solar_url": "https://hotelmocawaresort.com/wp-json/mocawa/v1/solar-data",
   "db_path": "facturas.db",
   "microsoft_client_id": "2d9d2bbb-13cf-4732-bbae-5b196382c534",
   "microsoft_tenant": "common",
   "onedrive_permission": "Files.ReadWrite.AppFolder",
-  "days_back": 7,
+  "days_back": 0,
+  "history_months": 0,
   "check_seconds": 10,
   "read_junk": true,
   "cloudflared": "C:/Users/MIGUEL/OneDrive/Desktop/Demo Hotel/tunel/cloudflared.exe"

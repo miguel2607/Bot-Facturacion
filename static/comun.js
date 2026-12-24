@@ -139,3 +139,16 @@ function table(head, rows, numeric = []) {
     el('thead', {}, el('tr', {}, ...head.map((c, i) => cell('th', c, i)))),
     el('tbody', {}, ...rows.map((row) => el('tr', {}, ...row.map((c, i) => cell('td', c, i)))))));
 }
+
+/* ---------- Cifras y gráficas ---------- */
+function facts(target, list) {
+  target.replaceChildren(...list.map(([label, value]) => el('div', {}, el('dt', { textContent: label }), el('dd', { textContent: value }))));
+}
+
+function niceSteps(max) {
+  if (!max) return [];
+  const raw = max / 3;
+  const base = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((n) => n * base).find((n) => n >= raw);
+  return Array.from({ length: Math.ceil(max / step) }, (_, i) => (i + 1) * step);
+}

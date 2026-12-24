@@ -7,9 +7,20 @@ const SUGGESTIONS = [
   '¿Qué facturas pendientes vencen en los próximos 30 días?',
 ];
 
+const GENERAL_SUGGESTIONS = [
+  '¿En qué servicio se gastó más este año?',
+  '¿Cuánto falta por pagar en cada servicio?',
+  'Compara el gasto de cada mes',
+  '¿Qué facturas están vencidas?',
+];
+const GENERAL = '*';  // clave de su conversación, aparte de las de cada servicio
+
 const canChange = 'canChange' in document.body.dataset;
 let current = null;
 let invoices = null;      // null mientras carga
+let periods = JSON.parse(document.body.dataset.periods);  // servicio -> mes -> [por pagar, total]
+let year = '';
+let month = '';           // '01' a '12'; '' es todo el año; 'sin', las que no tienen fecha
 const chats = new Map();  // servicio -> { turns, draft, pending }
 
 function safeUrl(value) {
@@ -18,6 +29,103 @@ function safeUrl(value) {
     return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
   } catch { return null; }
 }
+
+/* ---------- Año y mes ---------- */
+const NO_DATE = 'sin-fecha';
+const monthButtons = [...document.querySelectorAll('[data-month]')];
+const thisMonth = () => localToday().slice(0, 7);
+const period = () => (month === 'sin' ? NO_DATE : month ? `${year}-${month}` : year);
+
+const isGeneral = () => document.body.dataset.view === 'general';
+const talk = () => (isGeneral() ? GENERAL : current);  // conversación a la vista
+
+function periodName(value) {
+  if (value === NO_DATE) return 'Sin fecha';
+  const [y, m] = value.split('-');
+  if (!m) return `Todo ${y}`;
+  const name = monthButtons.find((b) => b.dataset.month === m).getAttribute('aria-label');
+  return `${name} de ${y}`;
+}
+
+// [por pagar, total] de un periodo; sin servicio, suma todos.
+function tally(prefix, service) {
+  const sum = [0, 0];
+  for (const months of service ? [periods[service] || {}] : Object.values(periods)) {
+    for (const [key, [pending, total]] of Object.entries(months)) {
+      if (key.startsWith(prefix)) { sum[0] += pending; sum[1] += total; }
+    }
+  }
+  return sum;
+}
+
+function monthsWithInvoices(service) {
+  const found = service ? Object.keys(periods[service] || {}) : Object.values(periods).flatMap(Object.keys);
+  return [...new Set(found)].filter((m) => m !== NO_DATE).sort();
+}
+
+function yearRange() {
+  const years = [...monthsWithInvoices().map((m) => m.slice(0, 4)), thisMonth().slice(0, 4), year].filter(Boolean).sort();
+  return [years[0], years.at(-1)];
+}
+
+// El mes actual o, si está vacío, el anterior más cercano que tenga facturas.
+function latestMonth(service) {
+  return monthsWithInvoices(service).filter((m) => m <= thisMonth()).at(-1) || thisMonth();
+}
+
+function renderPeriod() {
+  const [first, last] = yearRange();
+  $('year').textContent = year;
+  $('year-back').disabled = year <= first;
+  $('year-next').disabled = year >= last;
+  const pendingWhere = (test) => monthsWithInvoices().some((m) => test(m.slice(0, 4)) && tally(m)[0]);
+  $('year-back').toggleAttribute('data-pending', pendingWhere((y) => y < year));
+  $('year-next').toggleAttribute('data-pending', pendingWhere((y) => y > year));
+  for (const button of monthButtons) {
+    const { month: m } = button.dataset;
+    const [pending, total] = tally(m === 'sin' ? NO_DATE : m ? `${year}-${m}` : year);
+    button.setAttribute('aria-pressed', String(m === month));
+    button.toggleAttribute('data-empty', !total);
+    button.toggleAttribute('data-pending', Boolean(m) && pending > 0);
+    button.title = total ? `${pending} por pagar de ${total}` : 'Sin facturas';
+    if (m === 'sin') button.hidden = !total && month !== 'sin';
+  }
+  for (const button of serviceButtons) {
+    const n = tally(period(), button.dataset.service)[1];  // todas, pagadas o no
+    button.querySelector('.count').textContent = n;
+    button.toggleAttribute('data-empty', !n);
+  }
+  $('period-name').textContent = periodName(period());
+  $('ask-title').textContent = isGeneral() ? `Pregunta sobre todas las facturas de ${year}` : `Pregunta sobre ${current}`;
+}
+
+function selectPeriod(newYear, newMonth) {
+  year = newYear;
+  month = newMonth;
+  renderPeriod();
+  showMonth();
+  saveHash();
+  loadInvoices();
+}
+
+function showMonth() {
+  monthButtons.find((b) => b.dataset.month === month).scrollIntoView({ block: 'nearest', inline: 'center' });
+}
+
+// Al cambiar de año se abre su mes más reciente con facturas.
+function changeYear(step) {
+  const target = String(+year + step);
+  if (!month) return selectPeriod(target, '');
+  selectPeriod(target, (monthsWithInvoices().filter((m) => m.startsWith(target)).at(-1) || '').slice(5));
+}
+
+function saveHash() {
+  history.replaceState(null, '', isGeneral() ? `#general/${year}` : `#${encodeURIComponent(current)}/${period()}`);
+}
+
+for (const button of monthButtons) button.onclick = () => selectPeriod(year, button.dataset.month);
+$('year-back').onclick = () => changeYear(-1);
+$('year-next').onclick = () => changeYear(1);
 
 /* ---------- Lista de facturas ---------- */
 let paidTab = false;  // false: pendientes; true: pagadas
@@ -37,6 +145,14 @@ function dueNote(inv) {
   const text = days === 0 ? 'Vence hoy' : days === 1 ? 'Vence mañana'
     : `${days < 0 ? 'Venció hace' : 'Vence en'} ${n} ${n === 1 ? 'día' : 'días'}`;
   return el('small', { className: days < 0 ? 'late' : days <= 7 ? 'soon' : '', textContent: text });
+}
+
+// Con varios contratos del mismo proveedor, el contrato es lo que distingue una fila de otra.
+function providerName(inv) {
+  const contract = inv.other_data.find(([label]) => label === 'Contrato')?.[1];
+  const place = inv.other_data.find(([label]) => label === 'Lugar')?.[1];
+  return (inv.provider || 'Proveedor sin identificar')
+    + (contract ? `, ${place ? place.toLowerCase() : `contrato ${contract}`}` : '');
 }
 
 function invoiceRow(inv) {
@@ -90,7 +206,7 @@ function invoiceRow(inv) {
   const row = el('details', {},
     el('summary', {},
       el('span', { className: 'date', textContent: day(inv.issue_date) }),
-      el('span', { className: 'provider' }, inv.provider || 'Proveedor sin identificar', dueNote(inv)),
+      el('span', { className: 'provider' }, providerName(inv), dueNote(inv)),
       el('span', { className: 'amount', textContent: money(inv.total, inv.currency) }),
       el('span', { className: 'chevron' })),
     detail);
@@ -109,7 +225,7 @@ function changeInvoice(id, action) {
 
 function describe(inv) {
   return [
-    inv.provider || 'Proveedor sin identificar',
+    providerName(inv),
     inv.invoice_number && `número ${inv.invoice_number}`,
     day(inv.issue_date),
     money(inv.total, inv.currency).replace(' ', '\u00a0'),
@@ -237,7 +353,9 @@ async function saveEdit(event) {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
     });
     $('edit').close();
-    toast(result.category === current ? result.message : `${result.message}. Ahora está en ${result.category}`);
+    const moved = [result.category !== current && result.category,
+      !result.month.startsWith(period()) && periodName(result.month)].filter(Boolean).join(', ');
+    toast(moved ? `${result.message}. Ahora está en ${moved}` : result.message);
     loadInvoices({ quiet: true });
   } catch (error) {
     $('edit-error').textContent = error.message;
@@ -251,10 +369,16 @@ function emptyState(title, text, action) {
   return el('div', { className: 'empty' }, el('strong', { textContent: title }), text, action);
 }
 
+function wholeYear(textContent) {
+  const go = el('button', { type: 'button', className: 'secondary', textContent });
+  go.onclick = () => selectPeriod(year, '');
+  return el('div', {}, go);
+}
+
 function renderList({ enter = false } = {}) {
   const query = $('search').value.trim().toLocaleLowerCase('es');
   const found = (invoices || []).filter((inv) => !query
-    || [inv.provider, inv.nit, inv.invoice_number].some((v) => String(v ?? '').toLocaleLowerCase('es').includes(query)));
+    || [providerName(inv), inv.nit, inv.invoice_number].some((v) => String(v ?? '').toLocaleLowerCase('es').includes(query)));
   const shown = found.filter((inv) => Boolean(inv.paid_at) === paidTab);
   for (const button of stateButtons) {
     const paid = button.dataset.paid === 'si';
@@ -267,8 +391,11 @@ function renderList({ enter = false } = {}) {
 
   if (!invoices) return $('list').replaceChildren(el('div', { className: 'empty loading-list' }, el('span', { className: 'flower' }), 'Cargando facturas'));
   if (!invoices.length) {
-    return $('list').replaceChildren(emptyState('Todavía no hay facturas aquí',
-      'Cuando llegue al correo una factura de este servicio, aparecerá en esta lista.'));
+    const inYear = month && month !== 'sin' && tally(year, current)[1];
+    return $('list').replaceChildren(emptyState(`No hay facturas en ${periodName(period()).toLowerCase()}`,
+      inYear ? `${current} tiene ${inYear} en otros meses de ${year}.`
+        : 'Cuando llegue al correo una factura de este servicio y este periodo, aparecerá aquí.',
+      inYear ? wholeYear('Ver todo el año') : null));
   }
   if (!shown.length && (found.length || !query)) {
     const go = el('button', { type: 'button', className: 'secondary', textContent: paidTab ? 'Ver pendientes' : 'Ver pagadas' });
@@ -278,11 +405,12 @@ function renderList({ enter = false } = {}) {
       query ? `Está en ${paidTab ? 'Pendientes' : 'Pagadas'}` : paidTab ? 'Todavía no hay facturas pagadas' : 'Todo está pagado',
       query ? `Lo que buscas no está en esta lista: hay ${other}.`
         : paidTab ? 'Abre una factura pendiente y elige «Marcar como pagada»: aparecerá aquí.'
-          : `Este servicio no tiene facturas pendientes. Hay ${other}.`, el('div', {}, go)));
+          : `Este servicio no tiene facturas pendientes en este periodo. Hay ${other}.`, el('div', {}, go)));
   }
   if (!shown.length) {
     return $('list').replaceChildren(emptyState('Ninguna factura coincide',
-      'Prueba con otra parte del nombre, el NIT o el número.'));
+      'Prueba con otra parte del nombre, el NIT o el número.',
+      month && month !== 'sin' ? wholeYear(`Buscar en todo ${year}`) : null));
   }
   const opened = new Set([...$('list').querySelectorAll('details[open]')].map((d) => d.dataset.id));
   const rows = shown.map(invoiceRow);
@@ -321,22 +449,21 @@ function renderList({ enter = false } = {}) {
 
 async function loadInvoices({ quiet = false } = {}) {
   const service = current;
+  const wanted = period();
+  const changed = () => service !== current || wanted !== period();
   if (!quiet) { invoices = null; renderList(); renderChat(); }
   try {
-    const data = await request('/facturas?category=' + encodeURIComponent(service));
-    for (const button of serviceButtons) {
-      const n = data.counts[button.dataset.service] || 0;
-      button.querySelector('.count').textContent = n;
-      button.toggleAttribute('data-empty', !n);
-    }
-    if (service !== current) return;
+    const data = await request(`/facturas?category=${encodeURIComponent(service)}&periodo=${wanted}`);
+    periods = data.periods;
+    renderPeriod();
+    if (changed()) return;
     if (JSON.stringify(data.invoices) === JSON.stringify(invoices)) return;
     const enter = invoices === null;
     invoices = data.invoices;
     renderList({ enter });
     renderChat();
   } catch (error) {
-    if (service !== current || quiet) return;
+    if (changed() || quiet) return;
     $('total').replaceChildren();
     const retry = el('button', { type: 'button', className: 'secondary', textContent: 'Volver a cargar' });
     retry.onclick = () => loadInvoices();
@@ -432,13 +559,13 @@ function turnNodes(turn) {
     nodes.push(formatted(turn.a));
     if (changed) nodes.at(-1).classList.add('reveal');
     if (turn.included < turn.available) {
-      nodes.push(el('p', { className: 'note', textContent: `La IA vio el detalle de las ${turn.included} facturas más recientes de ${turn.available}. Los totales sí incluyen todas.` }));
+      nodes.push(el('p', { className: 'note', textContent: `La IA vio el detalle de ${turn.included} de las ${turn.available} facturas. Los totales sí incluyen todas.` }));
     }
   } else if (turn.error) {
     const retry = el('button', { type: 'button', className: 'secondary', textContent: 'Preguntar de nuevo' });
-    retry.disabled = chatOf(current).pending;
+    retry.disabled = chatOf(talk()).pending;
     retry.onclick = () => {
-      const chat = chatOf(current);
+      const chat = chatOf(talk());
       if (chat.pending) return;
       chat.turns = chat.turns.filter((t) => t !== turn);
       ask(turn.q);
@@ -452,20 +579,21 @@ function turnNodes(turn) {
 }
 
 function renderChat() {
-  const chat = chatOf(current);
+  const chat = chatOf(talk());
   const log = $('log');
-  const usable = Boolean(invoices?.length);
+  const usable = tally('', isGeneral() ? undefined : current)[1] > 0;
   if (chat.turns.length) {
     log.replaceChildren(...chat.turns.flatMap(turnNodes));
   } else if (usable) {
-    const buttons = SUGGESTIONS.map((text) => {
+    const buttons = (isGeneral() ? GENERAL_SUGGESTIONS : SUGGESTIONS).map((text) => {
       const b = el('button', { type: 'button', className: 'secondary', textContent: text });
       b.onclick = () => { ask(text); $('q').focus(); };
       return b;
     });
-    log.replaceChildren(el('p', { textContent: 'Escribe tu pregunta o empieza con una de estas:' }), el('div', { className: 'suggestions' }, ...buttons));
+    log.replaceChildren(el('p', { textContent: isGeneral() ? 'Pregunta por cualquier servicio, mes o proveedor, o empieza con una de estas:'
+      : 'Pregunta por cualquier mes, o empieza con una de estas:' }), el('div', { className: 'suggestions' }, ...buttons));
   } else {
-    log.replaceChildren(el('p', { textContent: invoices ? 'Podrás preguntar cuando este servicio tenga facturas.' : '' }));
+    log.replaceChildren(el('p', { textContent: `Podrás preguntar cuando ${isGeneral() ? 'haya' : 'este servicio tenga'} facturas.` }));
   }
   $('q').disabled = !usable;
   $('send').disabled = !usable || chat.pending;
@@ -473,7 +601,7 @@ function renderChat() {
 }
 
 async function ask(question) {
-  const service = current;  // la respuesta vuelve a esta conversación aunque cambie el servicio
+  const service = talk();  // la respuesta vuelve a esta conversación aunque se cambie de servicio
   const chat = chatOf(service);
   if (!question || chat.pending) return;
   const turns = chat.turns.filter((t) => t.a).slice(-3).map(({ q, a }) => ({ q, a }));
@@ -482,17 +610,18 @@ async function ask(question) {
   chat.pending = true;
   renderChat();
   try {
-    const data = await request('/chat', {
+    const general = service === GENERAL;
+    const data = await request(general ? '/chat/general' : '/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ category: service, question, turns }),
+      body: JSON.stringify(general ? { year, question, turns } : { category: service, period: period(), question, turns }),
     });
     Object.assign(turn, { a: data.answer, included: data.included, available: data.available });
   } catch (error) {
     turn.error = error.message;
   }
   chat.pending = false;
-  if (service === current) renderChat();
+  if (service === talk()) renderChat();
 }
 
 /* ---------- Navegación ---------- */
@@ -503,18 +632,41 @@ function selectPaid(paid) {
 }
 for (const button of stateButtons) button.onclick = () => selectPaid(button.dataset.paid === 'si');
 
-function selectService(service) {
-  if (service === current) return;
-  if (current) chatOf(current).draft = $('q').value;
-  current = service;
-  for (const button of serviceButtons) {
-    if (button.dataset.service === service) {
+// Cambia entre la lista, el chat del servicio y el chat general.
+function setView(view) {
+  const before = talk();
+  if (before) chatOf(before).draft = $('q').value;
+  document.body.dataset.view = view;
+  for (const b of document.querySelectorAll('.views button')) b.setAttribute('aria-pressed', String(b.dataset.view === view));
+  document.querySelector('.months').inert = isGeneral();
+  markService();
+  renderPeriod();
+  saveHash();
+  if (talk() === before) $('log').scrollTop = $('log').scrollHeight;
+  else {
+    $('q').value = chatOf(talk()).draft;
+    renderChat();
+  }
+}
+
+function markService() {
+  for (const button of [...serviceButtons, $('general')]) {
+    if (isGeneral() ? button === $('general') : button.dataset.service === current) {
       button.setAttribute('aria-current', 'true');
       button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     } else button.removeAttribute('aria-current');
   }
-  $('service').textContent = service;
   moveDoor();
+}
+
+function selectService(service) {
+  if (isGeneral()) setView('lista');
+  if (service === current) return;
+  if (current) chatOf(current).draft = $('q').value;
+  current = service;
+  markService();
+  renderPeriod();
+  $('service').textContent = service;
   // El título entra con cada cambio de servicio.
   $('service').getAnimations().forEach((a) => a.cancel());
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -526,18 +678,15 @@ function selectService(service) {
   paidTab = false;
   $('search').value = '';
   $('q').value = chatOf(service).draft;
-  history.replaceState(null, '', '#' + encodeURIComponent(service));
+  saveHash();
   loadInvoices();
 }
 
 for (const button of serviceButtons) button.onclick = () => selectService(button.dataset.service);
 for (const button of document.querySelectorAll('.views button')) {
-  button.onclick = () => {
-    document.body.dataset.view = button.dataset.view;
-    for (const b of document.querySelectorAll('.views button')) b.setAttribute('aria-pressed', String(b === button));
-    $('log').scrollTop = $('log').scrollHeight;
-  };
+  button.onclick = () => setView(button.dataset.view);
 }
+$('general').onclick = () => { setView('general'); $('q').focus(); };
 $('confirm-cancel').onclick = () => $('confirm').close();
 $('confirm-delete').onclick = confirmDelete;
 $('pay-cancel').onclick = () => $('pay').close();
@@ -548,7 +697,7 @@ $('search').oninput = () => renderList();
 $('form').onsubmit = (event) => {
   event.preventDefault();
   const question = $('q').value.trim();
-  if (!question || chatOf(current).pending) return;
+  if (!question || chatOf(talk()).pending) return;
   $('q').value = '';
   ask(question);
 };
@@ -570,7 +719,9 @@ async function checkNews() {
   loadInvoices({ quiet: true });
   if (!before) return;
   // No tapa el aviso de "Deshacer" si está a la vista.
-  if (state.newest > before.newest && state.count > before.count && $('toast').hidden) toast(`Llegó una factura a ${state.category}`);
+  if (state.newest > before.newest && state.count > before.count && $('toast').hidden) {
+    toast(`Llegó una factura a ${state.category}${state.month.startsWith(period()) ? '' : `, ${periodName(state.month).toLowerCase()}`}`);
+  }
 }
 setInterval(checkNews, 5000);
 
@@ -578,7 +729,16 @@ new ResizeObserver(moveDoor).observe(document.querySelector('.services ul'));
 
 let wanted = '';
 try { wanted = decodeURIComponent(location.hash.slice(1)); } catch { /* enlace mal escrito */ }
-const start = serviceButtons.find((b) => b.dataset.service === wanted)
+const [wantedService, wantedPeriod = ''] = wanted.split('/');
+const asked = serviceButtons.find((b) => b.dataset.service === wantedService);
+const opening = /^20\d\d(-(0[1-9]|1[0-2]))?$/.test(wantedPeriod) ? wantedPeriod : latestMonth(asked?.dataset.service);
+[year, month = ''] = opening.split('-');
+if (wantedPeriod === NO_DATE) month = 'sin';
+if (wantedService === 'general') month = '';
+renderPeriod();
+showMonth();
+const start = asked
   || serviceButtons.find((b) => !b.hasAttribute('data-empty')) || serviceButtons[0];
 if (start) selectService(start.dataset.service);
+if (wantedService === 'general') setView('general');
 checkNews();
